@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ψηφοφορία Πολλαπλού Βιβλίου 2027-2028</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: Arial, sans-serif;
+            background: #667eea;
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .container { max-width: 1000px; margin: 0 auto; }
+        .header {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            text-align: center;
+        }
+        .header h1 { color: #333; margin-bottom: 10px; }
+        .header p { color: #666; margin: 5px 0; }
+        .grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+        @media (max-width: 768px) { .grid { grid-template-columns: 1fr; } }
+        .card {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+        }
+        .card h2 { color: #333; margin-bottom: 15px; font-size: 18px; }
+        .grade-buttons {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 8px;
+            margin-bottom: 15px;
+        }
+        button {
+            padding: 10px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: 0.3s;
+        }
+        .grade-btn, .subject-btn, .publisher-btn {
+            background: #e0e0e0;
+            color: #333;
+        }
+        .grade-btn:hover, .subject-btn:hover, .publisher-btn:hover {
+            background: #d0d0d0;
+        }
+        .grade-btn.active, .subject-btn.active {
+            background: #667eea;
+            color: white;
+        }
+        .publisher-btn.active {
+            background: #4caf50;
+            color: white;
+        }
+        .subject-list, .publisher-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .subject-btn, .publisher-btn {
+            padding: 10px;
+            text-align: left;
+        }
+        .chart-container {
+            background: #f5f5f5;
+            padding: 15px;
+            border-radius: 5px;
+            margin-top: 15px;
+        }
+        .chart-item { margin-bottom: 12px; }
+        .chart-label { font-size: 12px; color: #333; margin-bottom: 3px; }
+        .chart-bar {
+            background: #e0e0e0;
+            height: 25px;
+            border-radius: 3px;
+            overflow: hidden;
+        }
+        .chart-fill {
+            background: #667eea;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            padding-right: 8px;
+            color: white;
+            font-weight: bold;
+            font-size: 11px;
+        }
+        .empty { text-align: center; color: #999; padding: 30px; }
+        .stats {
+            background: #f5f5f5;
+            padding: 10px;
+            border-radius: 5px;
+            font-size: 14px;
+            margin-top: 10px;
+        }
+        .status {
+            display: inline-block;
+            padding: 8px 15px;
+            border-radius: 5px;
+            font-weight: bold;
+            margin-top: 10px;
+        }
+        .status.online { background: #d4edda; color: #155724; }
+        .status.offline { background: #f8d7da; color: #721c24; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>📚 Ψηφοφορία Πολλαπλού Βιβλίου 2027-2028</h1>
+            <p>ΦΕΚ Β' 3159/04-06-2026</p>
+            <div id="status" class="status online">🟢 Connected</div>
+            <div class="stats">
+                Σύνολο ψήφων: <strong id="totalVotes">0</strong>
+            </div>
+        </div>
+
+        <div class="grid">
+            <div class="card">
+                <h2>📍 Τάξη</h2>
+                <div class="grade-buttons" id="grades"></div>
+                <div id="subjectsSection" style="display: none;">
+                    <h2 style="margin-top: 20px;">📖 Μάθημα</h2>
+                    <div class="subject-list" id="subjects"></div>
+                </div>
+            </div>
+
+            <div class="card">
+                <h2>🗳️ Εκδότης</h2>
+                <div id="publishersSection" style="display: none;">
+                    <div class="publisher-list" id="publishers"></div>
+                    <div id="chart" style="display: none;">
+                        <h3 style="margin-top: 15px; margin-bottom: 10px;">📊 Αποτελέσματα (Live)</h3>
+                        <div class="chart-container" id="chartContent"></div>
+                    </div>
+                </div>
+                <div id="noSelection" class="empty">
+                    Επιλέξτε τάξη και μάθημα
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Supabase Configuration - DIMITRIS
+        const SUPABASE_URL = 'https://lrkshyhbmzcpigtcixht.supabase.co';
+        const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imxya3NoeWhibXpjcGlndGNpeGh0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE0NTk3MjksImV4cCI6MjA5NzAzNTcyOX0.ujnPGSCFVnGAWRzjux4gGLDI7w5hMLGl9079bkHRuCU';
+
+        // Initialize Supabase
+        const { createClient } = window.supabase;
+        const supabaseClient = createClient(SUPABASE_URL, SUPABASE_KEY);
+
+        // Data
+        const subjects = {
+            'Α\'': ['Γλώσσα', 'Μαθηματικά', 'Μελέτη Περιβάλλοντος', 'Θεατρική Αγωγή', 'Τ.Π.Ε.', 'Φυσική Αγωγή'],
+            'Β\'': ['Γλώσσα', 'Μαθηματικά', 'Μελέτη Περιβάλλοντος', 'Θεατρική Αγωγή', 'Τ.Π.Ε.', 'Φυσική Αγωγή'],
+            'Γ\'': ['Γλώσσα', 'Μαθηματικά', 'Ιστορία', 'Μελέτη Περιβάλλοντος', 'Θεατρική Αγωγή', 'Θρησκευτικά', 'Τ.Π.Ε.', 'Φυσική Αγωγή'],
+            'Δ\'': ['Γλώσσα', 'Μαθηματικά', 'Ιστορία', 'Μελέτη Περιβάλλοντος', 'Θεατρική Αγωγή', 'Θρησκευτικά', 'Τ.Π.Ε.', 'Φυσική Αγωγή'],
+            'Ε\'': ['Γλώσσα', 'Μαθηματικά', 'Ιστορία', 'Γεωγραφία', 'Μελέτη Περιβάλλοντος', 'Θρησκευτικά', 'Κοινωνική Αγωγή', 'Τ.Π.Ε.', 'Φυσική Αγωγή'],
+            'ΣΤ\'': ['Γλώσσα', 'Μαθηματικά', 'Ιστορία', 'Γεωγραφία', 'Θρησκευτικά', 'Κοινωνική Αγωγή', 'Τ.Π.Ε.', 'Φυσική Αγωγή']
+        };
+
+        const publishers = {
+            'Γλώσσα': ['Εκδόσεις Πουκαμισάς', 'ΕΛΛΗΝΙΚΗ ΓΡΑΦΗ', 'Εκδόσεις Πατάκη', 'ΑΚΡΙΤΑΣ'],
+            'Μαθηματικά': ['Εκδόσεις Πουκαμισάς', 'ΕΛΛΗΝΙΚΗ ΓΡΑΦΗ', 'Εκδόσεις Πατάκη'],
+            'Ιστορία': ['Εκδόσεις Πουκαμισάς', 'ΕΛΛΗΝΙΚΗ ΓΡΑΦΗ', 'Εκδόσεις Πατάκη'],
+            'Γεωγραφία': ['Εκδόσεις Πουκαμισάς', 'ΕΛΛΗΝΙΚΗ ΓΡΑΦΗ'],
+            'Μελέτη Περιβάλλοντος': ['Εκδόσεις Πουκαμισάς', 'ΕΛΛΗΝΙΚΗ ΓΡΑΦΗ', 'Εκδόσεις Πατάκη'],
+            'Θεατρική Αγωγή': ['Εκδόσεις ΠΕΔΙΟ', 'Εκδόσεις Πουκαμισάς', 'ΕΛΛΗΝΙΚΗ ΓΡΑΦΗ'],
+            'Θρησκευτικά': ['Εκδόσεις Πουκαμισάς', 'ΕΛΛΗΝΙΚΗ ΓΡΑΦΗ'],
+            'Κοινωνική Αγωγή': ['Εκδόσεις ΠΕΔΙΟ', 'Εκδόσεις Πουκαμισάς', 'ΕΛΛΗΝΙΚΗ ΓΡΑΦΗ'],
+            'Τ.Π.Ε.': ['Εκδόσεις Πατάκη', 'Εκδόσεις ΠΕΔΙΟ'],
+            'Φυσική Αγωγή': ['Εκδόσεις Πουκαμισάς']
+        };
+
+        let votes = {};
+        let selectedGrade = null;
+        let selectedSubject = null;
+
+        // Load votes from Supabase
+        async function loadVotes() {
+            try {
+                const { data, error } = await supabaseClient.from('votes').select('*');
+                if (!error && data) {
+                    votes = {};
+                    data.forEach(row => {
+                        votes[`${row.grade}-${row.subject}`] = row.publisher;
+                    });
+                    updateStats();
+                    renderGrades();
+                    subscribeToChanges();
+                    document.getElementById('status').className = 'status online';
+                    document.getElementById('status').textContent = '🟢 Connected';
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                document.getElementById('status').className = 'status offline';
+                document.getElementById('status').textContent = '🔴 Offline';
+            }
+        }
+
+        // Subscribe to real-time changes
+        function subscribeToChanges() {
+            supabaseClient.channel('votes').on(
+                'postgres_changes',
+                { event: '*', schema: 'public', table: 'votes' },
+                () => { loadVotes(); }
+            ).subscribe();
+        }
+
+        // Save vote
+        async function vote(grade, subject, publisher) {
+            const key = `${grade}-${subject}`;
+            votes[key] = publisher;
+
+            try {
+                await supabaseClient.from('votes').upsert({
+                    id: key,
+                    grade: grade,
+                    subject: subject,
+                    publisher: publisher
+                }, { onConflict: 'id' });
+                updateChart();
+                updateStats();
+            } catch (error) {
+                console.error('Error:', error);
+            }
+        }
+
+        function renderGrades() {
+            const gradesDiv = document.getElementById('grades');
+            gradesDiv.innerHTML = '';
+            Object.keys(subjects).forEach(grade => {
+                const btn = document.createElement('button');
+                btn.className = 'grade-btn';
+                btn.textContent = grade;
+                btn.onclick = () => selectGrade(grade, btn);
+                gradesDiv.appendChild(btn);
+            });
+        }
+
+        function selectGrade(grade, btn) {
+            selectedGrade = grade;
+            selectedSubject = null;
+
+            document.querySelectorAll('.grade-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+
+            const subjectsDiv = document.getElementById('subjects');
+            subjectsDiv.innerHTML = '';
+            subjects[grade].forEach(subject => {
+                const btn = document.createElement('button');
+                btn.className = 'subject-btn';
+                btn.textContent = subject;
+                btn.onclick = () => selectSubject(subject, btn);
+                subjectsDiv.appendChild(btn);
+            });
+
+            document.getElementById('subjectsSection').style.display = 'block';
+            document.getElementById('publishersSection').style.display = 'none';
+        }
+
+        function selectSubject(subject, btn) {
+            selectedSubject = subject;
+
+            document.querySelectorAll('.subject-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+
+            const publishersDiv = document.getElementById('publishers');
+            publishersDiv.innerHTML = '';
+            const pubs = publishers[subject] || [];
+
+            pubs.forEach(pub => {
+                const btn = document.createElement('button');
+                btn.className = 'publisher-btn';
+                btn.textContent = pub;
+                const key = `${selectedGrade}-${selectedSubject}`;
+                if (votes[key] === pub) {
+                    btn.classList.add('active');
+                }
+                btn.onclick = () => {
+                    vote(selectedGrade, selectedSubject, pub);
+                    document.querySelectorAll('.publisher-btn').forEach(b => b.classList.remove('active'));
+                    btn.classList.add('active');
+                };
+                publishersDiv.appendChild(btn);
+            });
+
+            document.getElementById('publishersSection').style.display = 'block';
+            document.getElementById('noSelection').style.display = 'none';
+            document.getElementById('chart').style.display = 'block';
+            updateChart();
+        }
+
+        function updateChart() {
+            if (!selectedGrade || !selectedSubject) return;
+
+            const key = `${selectedGrade}-${selectedSubject}`;
+            const pubs = publishers[selectedSubject] || [];
+            const maxVotes = Math.max(...pubs.map(p => {
+                return Object.entries(votes).filter(([k, v]) => k === key && v === p).length;
+            }), 1);
+
+            let html = '';
+            pubs.forEach(pub => {
+                const count = Object.entries(votes).filter(([k, v]) => k === key && v === pub).length;
+                const width = count > 0 ? (count / maxVotes) * 100 : 5;
+                html += `
+                    <div class="chart-item">
+                        <div class="chart-label">${pub}</div>
+                        <div class="chart-bar">
+                            <div class="chart-fill" style="width: ${width}%">
+                                ${count > 0 ? count : ''}
+                            </div>
+                        </div>
+                    </div>
+                `;
+            });
+
+            document.getElementById('chartContent').innerHTML = html;
+        }
+
+        function updateStats() {
+            document.getElementById('totalVotes').textContent = Object.keys(votes).length;
+        }
+
+        // Initialize
+        loadVotes();
+    </script>
+</body>
+</html>
